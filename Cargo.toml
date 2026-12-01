@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["fuzz"]
 members = ["crates/vaultcore-crypto", "crates/vaultcore-bitcoin", "crates/vaultcore-vault", "crates/vaultcore-wasm"]
 
 [workspace.package]

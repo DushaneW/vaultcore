@@ -1,0 +1,48 @@
+[package]
+name = "vaultcore-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+bitcoin = { version = "0.32", default-features = false, features = ["std", "base64"] }
+vaultcore-crypto = { path = "../crates/vaultcore-crypto" }
+vaultcore-bitcoin = { path = "../crates/vaultcore-bitcoin" }
+vaultcore-vault = { path = "../crates/vaultcore-vault" }
+
+# Kept out of the main workspace: it needs nightly and cargo-fuzz.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "parse_transaction"
+path = "fuzz_targets/parse_transaction.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "psbt"
+path = "fuzz_targets/psbt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vault_open"
+path = "fuzz_targets/vault_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "build_transaction"
+path = "fuzz_targets/build_transaction.rs"
+test = false
+doc = false
+bench = false
