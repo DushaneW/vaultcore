@@ -182,7 +182,7 @@ impl Wallet {
         &self,
         utxos: JsValue,
         recipients: JsValue,
-        fee_rate_sat_vb: u64,
+        fee_rate_sat_vb: u32,
         change_index: u32,
     ) -> Result<JsValue, JsError> {
         let utxos: Vec<JsUtxo> = serde_wasm_bindgen::from_value(utxos).map_err(js_error)?;
@@ -265,7 +265,7 @@ impl Wallet {
         &self,
         utxos: &[JsUtxo],
         recipients: &[JsRecipient],
-        fee_rate_sat_vb: u64,
+        fee_rate_sat_vb: u32,
         change_index: u32,
     ) -> Result<transaction::BuiltTransaction, JsError> {
         let network = self.account.network();
@@ -301,7 +301,7 @@ impl Wallet {
                 })
             })
             .collect::<Result<Vec<_>, JsError>>()?;
-        let rate = FeeRate::from_sat_per_vb(fee_rate_sat_vb)
+        let rate = FeeRate::from_sat_per_vb(u64::from(fee_rate_sat_vb))
             .ok_or_else(|| JsError::new("fee rate out of range"))?;
         let change = self
             .account
