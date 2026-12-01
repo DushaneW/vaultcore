@@ -13,3 +13,4 @@ bitcoin = { version = "0.32", default-features = false, features = ["std", "secp
 
 [dev-dependencies]
 hex = "0.4"
+proptest = { version = "1.5", default-features = false, features = ["std"] }
