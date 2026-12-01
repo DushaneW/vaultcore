@@ -135,6 +135,32 @@ mod tests {
         assert_eq!(picked.len(), 3);
     }
 
+    /// Smallest excess over all subsets in the window, by enumeration.
+    fn brute_force(values: &[u64], target: u64, cost_of_change: u64) -> Option<u64> {
+        (1u32..1 << values.len())
+            .filter_map(|mask| {
+                let sum: u64 = (0..values.len())
+                    .filter(|i| mask & (1 << i) != 0)
+                    .map(|i| values[i])
+                    .sum();
+                (sum >= target && sum <= target + cost_of_change).then(|| sum - target)
+            })
+            .min()
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn matches_brute_force(
+            mut values in proptest::collection::vec(1u64..10_000, 0..12),
+            target in 1u64..40_000,
+            cost_of_change in 0u64..500,
+        ) {
+            values.sort_unstable_by(|a, b| b.cmp(a));
+            let found = search(&values, target, cost_of_change).map(|p| total(&values, &p) - target);
+            proptest::prop_assert_eq!(found, brute_force(&values, target, cost_of_change));
+        }
+    }
+
     #[test]
     fn large_pool_terminates() {
         // Powers of two can't hit an odd target plus zero window, so the
