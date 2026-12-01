@@ -1,0 +1,3 @@
+[resolver]
+# Keep dependency picks buildable on the declared rust-version (1.75).
+incompatible-rust-versions = "fallback"

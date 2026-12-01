@@ -1,9 +1,9 @@
-//! Offline Bitcoin wallet primitives: accounts, coin selection and transactions.
+//! Bitcoin accounts, coin selection, signing and PSBTs, all offline.
 //!
-//! Build with [`transaction::build_transaction`], review the recipients and fee,
-//! then sign with [`transaction::sign_transaction`]. Previous-output values and
-//! scripts must come from a trusted source. This crate does not broadcast or
-//! validate chain state. See `docs/bitcoin.md` in the repository for the contract.
+//! Build with [`transaction::build_transaction`], then either sign directly
+//! with [`transaction::sign_transaction`] or go through [`psbt`] and
+//! [`review`]. UTXO values and scripts must come from a source you trust; this
+//! crate does not look at the chain. `docs/bitcoin.md` has the details.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -12,6 +12,7 @@
 )]
 
 mod account;
+mod bnb;
 mod error;
 mod fee;
 mod keys;
@@ -23,6 +24,8 @@ pub use fee::{build_template_transaction, estimate_fee, PlannedInput};
 pub use keys::{derive_address, to_bitcoin_private_key, to_compressed_public_key, AddressKind};
 pub use paths::{account_path, address_path};
 
+pub mod psbt;
+pub mod review;
 pub mod transaction;
 mod utxo;
 pub use utxo::{select_utxos, Utxo};

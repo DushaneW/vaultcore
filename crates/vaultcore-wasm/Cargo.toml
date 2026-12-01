@@ -1,0 +1,25 @@
+[package]
+name = "vaultcore-wasm"
+description = "WebAssembly bindings for VaultCore, for use from JavaScript and TypeScript."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vaultcore-crypto = { path = "../vaultcore-crypto" }
+vaultcore-bitcoin = { path = "../vaultcore-bitcoin" }
+vaultcore-vault = { path = "../vaultcore-vault" }
+bitcoin = { version = "0.32", default-features = false, features = ["std", "base64"] }
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+wasm-bindgen = "0.2"
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+# Route the OS random number generator to crypto.getRandomValues.
+getrandom = { version = "0.2", features = ["js"] }

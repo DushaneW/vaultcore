@@ -1,49 +1,26 @@
-//! Conversions between `vaultcore-crypto`'s chain-agnostic key types and the
-//! `bitcoin` crate's Bitcoin-specific ones, plus address derivation.
-//!
-//! This is deliberately the only place in the crate that reaches into
-//! `vaultcore_crypto::{ExtendedPrivateKey, ExtendedPublicKey}` directly for
-//! their raw bytes — everywhere else operates on `bitcoin::PrivateKey` /
-//! `bitcoin::CompressedPublicKey` once the conversion has happened once,
-//! at the boundary.
+//! Conversions from `vaultcore-crypto` keys to rust-bitcoin types, and
+//! address derivation.
 use bitcoin::{Address, CompressedPublicKey, KnownHrp, Network, NetworkKind, PrivateKey};
 use vaultcore_crypto::{ExtendedPrivateKey, ExtendedPublicKey};
 
 use crate::error::BitcoinError;
 
-/// Which Bitcoin output script type an address (and the keys that spend it)
-/// use. Determines both the BIP-44/49/84 derivation path purpose field
-/// (handled in [`crate::account_path`]) and how a transaction input for it must be
-/// signed (handled in [`crate::transaction::signer`]).
+/// Output script type of an account, which also fixes its BIP-44/84 purpose.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum AddressKind {
-    /// Legacy pay-to-pubkey-hash (BIP-44, `m/44'/...`). Spent with a
-    /// `scriptSig` containing a DER signature and the public key.
+    /// Legacy pay-to-pubkey-hash, `m/44'/...`.
     P2pkh,
-    /// Native SegWit v0 pay-to-witness-pubkey-hash (BIP-84, `m/84'/...`).
-    /// Spent with an empty `scriptSig` and the signature/pubkey in the
-    /// witness stack instead.
+    /// Native SegWit v0 pay-to-witness-pubkey-hash, `m/84'/...`.
     P2wpkh,
 }
 
-/// Converts a chain-agnostic public key into the compressed SEC1 form
-/// `bitcoin::CompressedPublicKey` requires (used by P2WPKH, and by this
-/// crate's P2PKH addresses too — see [`derive_address`]).
-///
-/// Every key `vaultcore-crypto` produces is already SEC1-compressed (see
-/// `vaultcore_crypto::ExtendedPublicKey::to_bytes`), so this should never
-/// fail in practice; it returns `Result` rather than panicking because the
-/// conversion crosses a library boundary and nothing here can prove the
-/// invariant holds without re-checking it.
 pub fn to_compressed_public_key(
     pubkey: &ExtendedPublicKey,
 ) -> Result<CompressedPublicKey, BitcoinError> {
     CompressedPublicKey::from_slice(&pubkey.to_bytes()).map_err(|_| BitcoinError::InvalidPublicKey)
 }
 
-/// Converts a chain-agnostic private key into `bitcoin::PrivateKey`, tagged
-/// for the given network (mainnet/testnet — this only affects WIF encoding,
-/// never the key material itself).
+/// The network only affects WIF encoding, not the key.
 pub fn to_bitcoin_private_key(
     privkey: &ExtendedPrivateKey,
     network: Network,
@@ -53,14 +30,7 @@ pub fn to_bitcoin_private_key(
     Ok(PrivateKey::new(secret, network))
 }
 
-/// Derives the address for `pubkey` under the given [`AddressKind`] and
-/// network.
-///
-/// Both address types VaultCore supports use a compressed public key —
-/// P2WPKH by protocol rule (BIP-141/143 forbid uncompressed keys in
-/// witness programs) and P2PKH by this crate's own choice, for consistency
-/// with the compressed keys everywhere else. This crate never derives an
-/// uncompressed-key P2PKH address.
+/// Address for `pubkey`. P2PKH addresses also use the compressed key.
 pub fn derive_address(
     pubkey: &ExtendedPublicKey,
     kind: AddressKind,

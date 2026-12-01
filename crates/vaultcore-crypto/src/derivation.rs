@@ -1,39 +1,21 @@
 //! BIP-32 derivation paths and child indices.
 //!
-//! This module wraps `bip32::DerivationPath` and `bip32::ChildNumber` rather
-//! than reimplementing path parsing: the upstream types already parse
-//! `m/44'/60'/0'/0/0`-style notation correctly (including the `'`/`h`
-//! hardened suffixes) and are exercised by that crate's own test suite. The
-//! wrapper exists for two concrete reasons, not as a reimplementation:
-//!
-//! 1. **Error-type consistency.** Every fallible operation in this crate
-//!    returns [`CryptoError`]. Without a wrapper, parsing a path would
-//!    return `bip32::Error` at the public API boundary, which is a leak of
-//!    an internal dependency's error type and inconsistent with
-//!    [`crate::mnemonic`] and [`crate::keys`].
-//! 2. **A stable extension point.** Chain-specific crates (`vaultcore-bitcoin`,
-//!    `vaultcore-evm`, in later phases) will want constructors such as
-//!    `DerivationPath::bip44(coin_type, account, change, index)`. Adding
-//!    those to this newtype does not require touching the upstream crate or
-//!    duplicating its parsing logic.
+//! Thin wrappers over the `bip32` types so callers get [`CryptoError`] rather
+//! than the dependency's error type.
 use core::fmt;
 use core::str::FromStr;
 
 use crate::error::CryptoError;
 
-/// A parsed BIP-32 derivation path, e.g. `m/44'/60'/0'/0/0`.
+/// A parsed BIP-32 path such as `m/84'/0'/0'/0/0`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DerivationPath {
     inner: bip32::DerivationPath,
 }
 
 impl DerivationPath {
-    /// Parses a derivation path string.
-    ///
-    /// Accepts the standard `m/44'/60'/0'/0/0` notation. Both `'` and `h`
-    /// are accepted as the hardened-index marker (both appear in the wild;
-    /// BIP-32 itself does not mandate one over the other). The bare string
-    /// `"m"` is a valid, empty path denoting the master key.
+    /// Parses `m/...` notation. `'` and `h` both mark a hardened step, and a
+    /// bare `m` is the empty path.
     pub fn parse(path: &str) -> Result<Self, CryptoError> {
         bip32::DerivationPath::from_str(path)
             .map(|inner| Self { inner })
@@ -42,19 +24,17 @@ impl DerivationPath {
             })
     }
 
-    /// Returns `true` if this is the root path (`m`, with no child indices).
+    /// True for the bare `m` path.
     pub fn is_empty(&self) -> bool {
         self.inner.is_empty()
     }
 
-    /// Returns the number of derivation steps (the depth this path would
-    /// produce when applied to a master key).
+    /// Number of steps.
     pub fn len(&self) -> usize {
         self.inner.len()
     }
 
-    /// Iterates over the [`ChildNumber`] values in this path, in order from
-    /// the master key outward.
+    /// Steps from the master key outward.
     pub fn iter(&self) -> impl Iterator<Item = ChildNumber> + '_ {
         self.inner.iter().map(ChildNumber)
     }
@@ -78,49 +58,38 @@ impl FromStr for DerivationPath {
     }
 }
 
-/// A single index in a derivation path, tagged as hardened or normal.
+/// One step of a path, hardened or normal.
 ///
-/// Hardened indices (conventionally written with a trailing `'`, e.g.
-/// `44'`) occupy the upper half of the `u32` index space (`2^31` and
-/// above) and can only be derived from a private key — this is what makes
-/// them useful as a security boundary in paths like BIP-44, where the
-/// purpose/coin/account levels are hardened so that leaking a non-hardened
-/// extended *public* key at the account level cannot be used to derive
-/// sibling accounts' private keys.
+/// Hardened children need the parent's private key. BIP-44 hardens purpose,
+/// coin and account for that reason: a leaked account xpub says nothing about
+/// sibling accounts.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ChildNumber(bip32::ChildNumber);
 
 impl ChildNumber {
-    /// Indices `>= this` value are reserved for hardened derivation and
-    /// cannot be used as a plain index.
+    /// First hardened index, 2^31.
     pub const HARDENED_FLAG: u32 = bip32::ChildNumber::HARDENED_FLAG;
 
-    /// Constructs a hardened child index (e.g. the `44'` in `m/44'`).
-    ///
-    /// `index` must be less than [`Self::HARDENED_FLAG`] (`2^31`); the flag
-    /// bit is set internally, not supplied by the caller.
+    /// Hardened step, e.g. the `44'` in `m/44'`. Pass the index without the
+    /// flag bit.
     pub fn hardened(index: u32) -> Result<Self, CryptoError> {
         bip32::ChildNumber::new(index, true)
             .map(Self)
             .map_err(|_| CryptoError::InvalidChildNumber { index })
     }
 
-    /// Constructs a normal (non-hardened) child index (e.g. the `0` in
-    /// `m/0`).
-    ///
-    /// `index` must be less than [`Self::HARDENED_FLAG`] (`2^31`).
+    /// Normal step; `index` must be below [`Self::HARDENED_FLAG`].
     pub fn normal(index: u32) -> Result<Self, CryptoError> {
         bip32::ChildNumber::new(index, false)
             .map(Self)
             .map_err(|_| CryptoError::InvalidChildNumber { index })
     }
 
-    /// Returns the index with the hardened flag bit cleared.
+    /// Index without the hardened bit.
     pub fn index(&self) -> u32 {
         self.0.index()
     }
 
-    /// Returns `true` if this is a hardened index.
     pub fn is_hardened(&self) -> bool {
         self.0.is_hardened()
     }
@@ -154,18 +123,11 @@ mod tests {
     #[test]
     fn parses_bip44_ethereum_path() {
         let path = DerivationPath::parse("m/44'/60'/0'/0/0").unwrap();
-        let indices: Vec<ChildNumber> = path.iter().collect();
-        assert_eq!(indices.len(), 5);
-        assert_eq!(indices[0].index(), 44);
-        assert!(indices[0].is_hardened());
-        assert_eq!(indices[1].index(), 60);
-        assert!(indices[1].is_hardened());
-        assert_eq!(indices[2].index(), 0);
-        assert!(indices[2].is_hardened());
-        assert_eq!(indices[3].index(), 0);
-        assert!(!indices[3].is_hardened());
-        assert_eq!(indices[4].index(), 0);
-        assert!(!indices[4].is_hardened());
+        let steps: Vec<(u32, bool)> = path.iter().map(|c| (c.index(), c.is_hardened())).collect();
+        assert_eq!(
+            steps,
+            [(44, true), (60, true), (0, true), (0, false), (0, false)]
+        );
     }
 
     #[test]

@@ -1,21 +1,10 @@
-//! BIP-44 and BIP-84 derivation path construction.
-//!
-//! `vaultcore_crypto::DerivationPath` already parses arbitrary
-//! `m/44'/0'/0'/0/0`-style strings correctly; this module's only job is
-//! building the *string* for Bitcoin's specific account structure so
-//! callers don't hand-format path literals themselves. It intentionally
-//! does not build a `bip32::DerivationPath` some other way (e.g. appending
-//! `ChildNumber`s one at a time) — a single `DerivationPath::parse` call on
-//! a formatted string goes through the exact same, already-tested parser
-//! every other path in this codebase does.
+//! BIP-44 and BIP-84 path construction.
 use vaultcore_crypto::{CryptoError, DerivationPath};
 
 use crate::keys::AddressKind;
 use bitcoin::Network;
 
-/// SLIP-44 coin type: 0 for Bitcoin mainnet, 1 for every Bitcoin testnet
-/// (regtest and signet included — they share coin type 1 by convention,
-/// since none of them are the production chain).
+/// SLIP-44 coin type: 0 on mainnet, 1 on every test network.
 fn coin_type(network: Network) -> u32 {
     match network {
         Network::Bitcoin => 0,
@@ -23,9 +12,6 @@ fn coin_type(network: Network) -> u32 {
     }
 }
 
-/// The BIP-44/BIP-84 purpose field: `44` for legacy P2PKH, `84` for native
-/// SegWit P2WPKH. (BIP-49's `49`, for P2SH-wrapped SegWit, is not
-/// implemented — see `docs/bitcoin.md` for why.)
 fn purpose(kind: AddressKind) -> u32 {
     match kind {
         AddressKind::P2pkh => 44,
@@ -33,13 +19,7 @@ fn purpose(kind: AddressKind) -> u32 {
     }
 }
 
-/// Builds the account-level path `m/purpose'/coin_type'/account'`.
-///
-/// This is the path an extended key is typically shared at (e.g. exporting
-/// an `xpub`/`zpub` for a watch-only wallet) — everything below it
-/// (`change`/`index`) is non-hardened, so an account-level public key can
-/// derive every receive and change address for that account without ever
-/// touching a private key.
+/// `m/purpose'/coin_type'/account'`, the level an xpub is usually shared at.
 pub fn account_path(
     kind: AddressKind,
     network: Network,
@@ -53,10 +33,7 @@ pub fn account_path(
     ))
 }
 
-/// Builds the full address path `m/purpose'/coin_type'/account'/change/index`.
-///
-/// `change` is `false` for a receiving address, `true` for a change
-/// address, matching BIP-44's `0`/`1` convention at that level.
+/// `m/purpose'/coin_type'/account'/change/index`.
 pub fn address_path(
     kind: AddressKind,
     network: Network,
@@ -100,8 +77,13 @@ mod tests {
     }
 
     #[test]
-    fn regtest_and_signet_share_testnet_coin_type() {
-        for network in [Network::Testnet, Network::Regtest, Network::Signet] {
+    fn test_networks_share_coin_type_one() {
+        for network in [
+            Network::Testnet,
+            Network::Testnet4,
+            Network::Regtest,
+            Network::Signet,
+        ] {
             let path = account_path(AddressKind::P2pkh, network, 0).unwrap();
             assert_eq!(path.to_string(), "m/44'/1'/0'");
         }

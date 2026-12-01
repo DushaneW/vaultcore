@@ -6,8 +6,8 @@ use bitcoin::{
     Amount, EcdsaSighashType, FeeRate, Network, OutPoint, ScriptBuf, TxOut, Txid,
 };
 use vaultcore_bitcoin::{
-    estimate_fee, select_utxos, transaction::*, Account, AddressKind, BitcoinError, PlannedInput,
-    Utxo,
+    build_template_transaction, estimate_fee, select_utxos, transaction::*, Account, AddressKind,
+    BitcoinError, PlannedInput, Utxo,
 };
 use vaultcore_crypto::ExtendedPrivateKey;
 fn account(kind: AddressKind) -> Account {
@@ -117,12 +117,15 @@ fn signed_roundtrip_and_fee_for_both_kinds() {
 }
 #[test]
 fn dust_boundary_and_exact_funding() {
+    // At 1 sat/vB spending a change output costs less than the dust limit, so
+    // branch-and-bound declines these and the largest-first dust rule decides.
+    let rate = FeeRate::from_sat_per_vb(1).unwrap();
     for kind in [AddressKind::P2pkh, AddressKind::P2wpkh] {
         let a = account(kind);
         let out = output(&a);
         let change = a.address(true, 0).unwrap().script_pubkey();
         let planned = [PlannedInput { kind }];
-        let no_change_fee = estimate_fee(&planned, std::slice::from_ref(&out), rate())
+        let no_change_fee = estimate_fee(&planned, std::slice::from_ref(&out), rate)
             .unwrap()
             .to_sat();
         let with_change_fee = estimate_fee(
@@ -134,7 +137,7 @@ fn dust_boundary_and_exact_funding() {
                     script_pubkey: change.clone(),
                 },
             ],
-            rate(),
+            rate,
         )
         .unwrap()
         .to_sat();
@@ -148,7 +151,7 @@ fn dust_boundary_and_exact_funding() {
                 &[coin(&a, 0, value)],
                 std::slice::from_ref(&out),
                 change.clone(),
-                rate(),
+                rate,
             )
             .unwrap();
             assert_eq!(b.change_index, expected);
@@ -167,6 +170,72 @@ fn dust_boundary_and_exact_funding() {
         }
     }
 }
+#[test]
+fn changeless_window_follows_cost_of_change() {
+    for kind in [AddressKind::P2pkh, AddressKind::P2wpkh] {
+        let a = account(kind);
+        let out = output(&a);
+        let change = a.address(true, 0).unwrap().script_pubkey();
+        let one = [PlannedInput { kind }];
+        let two = [PlannedInput { kind }, PlannedInput { kind }];
+        let outs = std::slice::from_ref(&out);
+        let fee = |inputs: &[PlannedInput], outputs: &[TxOut]| {
+            estimate_fee(inputs, outputs, rate()).unwrap().to_sat()
+        };
+        let with_change = [
+            out.clone(),
+            TxOut {
+                value: Amount::ZERO,
+                script_pubkey: change.clone(),
+            },
+        ];
+        let no_change_fee = fee(&one, outs);
+        // Same definition the builder uses: fee for the change output's weight
+        // plus fee for the weight of spending it later, each rounded up.
+        let weight = |inputs: &[PlannedInput], outputs: &[TxOut]| {
+            build_template_transaction(inputs, outputs).weight()
+        };
+        let output_weight = weight(&one, &with_change) - weight(&one, outs);
+        let input_weight = weight(&two, outs) - weight(&one, outs);
+        let cost_of_change = rate().fee_wu(output_weight).unwrap().to_sat()
+            + rate().fee_wu(input_weight).unwrap().to_sat();
+        let edge = 10_000 + no_change_fee + cost_of_change;
+        for (value, strategy) in [
+            (edge, SelectionStrategy::BranchAndBound),
+            (edge + 1, SelectionStrategy::LargestFirst),
+        ] {
+            let b = build_transaction(&[coin(&a, 0, value)], outs, change.clone(), rate()).unwrap();
+            assert_eq!(b.selection, strategy, "{kind:?} value {value}");
+            assert_eq!(
+                b.change_index.is_some(),
+                strategy == SelectionStrategy::LargestFirst
+            );
+        }
+    }
+}
+
+#[test]
+fn branch_and_bound_avoids_change_largest_first_would_create() {
+    let a = account(AddressKind::P2wpkh);
+    let out = output(&a);
+    let outs = std::slice::from_ref(&out);
+    let planned = [PlannedInput {
+        kind: AddressKind::P2wpkh,
+    }; 2];
+    let two_input_fee = estimate_fee(&planned, outs, rate()).unwrap().to_sat();
+    // Two coins that together cover the payment almost exactly, plus a big
+    // one largest-first would grab and then split into change.
+    let half = (10_000 + two_input_fee + 20).div_ceil(2);
+    let coins = [coin(&a, 0, 1_000_000), coin(&a, 1, half), coin(&a, 2, half)];
+    let change = a.address(true, 0).unwrap().script_pubkey();
+    let b = build_transaction(&coins, outs, change, rate()).unwrap();
+    assert_eq!(b.selection, SelectionStrategy::BranchAndBound);
+    assert_eq!(b.change_index, None);
+    let picked: Vec<u32> = b.selected_utxos.iter().map(|u| u.index).collect();
+    assert_eq!(picked.len(), 2);
+    assert!(!picked.contains(&0));
+}
+
 #[test]
 fn selection_is_deterministic_and_fee_requires_another_input() {
     let a = account(AddressKind::P2wpkh);
