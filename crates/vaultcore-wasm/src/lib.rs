@@ -207,7 +207,8 @@ impl Wallet {
         let psbt = parse_psbt(psbt_base64)?;
         let r = review::review(&psbt, &self.account).map_err(js_error)?;
         let out = JsReview {
-            fee_rate_sat_vb: r.fee.to_sat() as f64 * 4.0 / r.estimated_weight.to_wu().max(1) as f64,
+            // 250 sat/kwu is 1 sat/vB.
+            fee_rate_sat_vb: r.fee_rate().to_sat_per_kwu() as f64 / 250.0,
             inputs: r
                 .inputs
                 .iter()
