@@ -15,10 +15,13 @@ algorithm is introduced.
    `FeeRate` to `transaction::build_transaction`.
 4. Inspect returned recipients, `fee`, `change_index` and `selected_utxos`.
    Approve these at the application boundary before signing.
-5. Call `transaction::sign_transaction(&built.transaction,
+5. Either sign directly (step 6) or hand off a PSBT: `psbt::to_psbt`, then
+   `review::review` and `psbt::sign_psbt` on the signer, then
+   `psbt::finalize_psbt` and `psbt::extract_transaction`. See below.
+6. Call `transaction::sign_transaction(&built.transaction,
    &built.selected_utxos, &account)`; serialize the returned transaction with
    `bitcoin::consensus::serialize`.
-6. `transaction::parse_transaction` decodes one complete raw transaction.
+7. `transaction::parse_transaction` decodes one complete raw transaction.
 
 `BuiltTransaction` includes the unsigned transaction, selected UTXOs in exact
 input order, actual input-minus-output fee, and optional change output index.
@@ -27,11 +30,25 @@ Applications must reserve change slots and prevent concurrent double spends.
 
 ## Selection and fees
 
-`select_utxos` is a deterministic largest-first prefix selector, with outpoint
-ordering as a tie-breaker. Its target is a caller-supplied amount including any
-fee. The builder independently repeats fee measurement as its prefix grows.
-Selection is simple, not optimal or privacy-aware. Invalid candidates are
-rejected rather than silently skipped; zero target returns an empty selection.
+`build_transaction` first runs branch-and-bound, a port of Bitcoin Core's
+`SelectCoinsBnB`. Each candidate's effective value is its amount minus the fee
+to spend it (the marginal weight of one more input of its kind, measured on
+templates). The search looks for a subset whose effective values land between
+the target (recipients plus the input-independent part of the fee) and the
+target plus the cost of change: the fee for a change output now plus the fee
+to spend it later. A hit means no change output; the small excess goes to the
+fee because creating change would cost more. The search keeps the subset with
+the smallest excess, stops after 100,000 steps like Core, and skips identical
+values it has already excluded.
+
+The exact template fee has the final word. If the selected subset does not
+cover it, or leaves more than the cost of change, the result is discarded and
+the builder falls back to a deterministic largest-first prefix with outpoint
+ordering as a tie-breaker, as before. `BuiltTransaction::selection` says which
+path produced the transaction.
+
+`select_utxos` is still exported as a plain largest-first selector for a
+caller-supplied target. Selection is not privacy-aware.
 
 The builder measures real transaction templates with maximal DER signature
 lengths and compressed public keys. Mixed inputs include witness marker/flag,
@@ -76,10 +93,50 @@ trusted previous transactions are essential. Network correctness of recipient
 addresses must be checked before converting them to scripts. Scripts themselves
 carry no network. No maximum fee policy is imposed by this library.
 
-Only compressed P2PKH and native P2WPKH are supported. P2PK, P2SH-wrapped
-SegWit, multisig, Taproot, PSBT and hardware signing are outside this phase.
+Only compressed P2PKH and native P2WPKH are supported, and PSBTs only for
+P2WPKH. P2PK, P2SH-wrapped SegWit, multisig and Taproot are not implemented.
 Private-key conversions inherit rust-bitcoin/secp256k1 memory handling; this
 phase does not claim guaranteed erasure of every temporary signing-key copy.
+
+## PSBTs (BIP-174)
+
+`to_psbt` fills each input's `witness_utxo`, a BIP-32 key origin (master
+fingerprint and full path) and `SIGHASH_ALL`, and records the origin of the
+change output after checking that the given change slot derives its script.
+`annotate_output` does the same for payments to the account's own receive
+addresses.
+
+`sign_psbt` treats the PSBT as untrusted input. It signs an input only when one
+of its key origins carries the account's fingerprint, sits directly under the
+account's path, derives exactly the listed public key, and that key owns the
+`witness_utxo` script. An origin that claims the account but derives another
+key is an error, not a skip. Any requested sighash other than ALL is refused.
+When `non_witness_utxo` is present its txid must match the outpoint and its
+output must equal `witness_utxo`. Signatures are computed for every owned input
+before any are written, so a failure leaves the PSBT unchanged. Inputs owned by
+other wallets are left alone.
+
+SegWit v0 signatures commit to the amount in `witness_utxo`, so a lying
+coordinator cannot make one signature spend more than it says. It can still
+under-report an amount in one PSBT and the other amount in a second, and get
+both signed (the 2020 "fee attack" on hardware wallets). A signer that wants to
+rule this out must require `non_witness_utxo` for every input; this crate
+checks it when present but does not demand it.
+
+`finalize_psbt` moves each input's single signature into the witness and clears
+the signing fields as BIP-174 prescribes. `extract_transaction` refuses
+unfinalized inputs and fee rates above rust-bitcoin's 25,000 sat/vB limit.
+
+## Reviewing before signing
+
+`review::review` describes a PSBT from the account's side: each input's value
+and whether the account owns it, each output's address and whether it is an
+external payment, verified change, or a payment to one of the account's own
+receive addresses. Outputs count as the account's only if their origin derives
+their script; a forged origin is an error. It reports the fee, the amount sent
+to others, the net balance change and a fee rate over the estimated signed
+weight, and warns about fee rates above 500 sat/vB, fees larger than the
+payment, inputs from other wallets, and PSBTs with nothing to sign.
 
 ## Parsing and errors
 
@@ -107,7 +164,23 @@ script types/sighash modes.
 `tests/transactions.rs` covers both signing types, signature verification and
 output tampering, fee coverage, exact funding, dust thresholds, deterministic
 selection, additional-input fees, invalid metadata, overflow, atomic failure,
-parser corruption, and mixed 253-input serialization sizing.
+parser corruption, mixed 253-input serialization sizing, and the boundaries of
+the branch-and-bound window.
+
+`tests/properties.rs` generates random wallets and payments and checks that the
+fee always balances inputs against outputs, recipients are untouched, change
+is above dust, and a signed transaction never weighs more than the template its
+fee was priced on. The branch-and-bound unit tests compare the search with an
+exhaustive one on small random pools.
+
+`tests/psbt.rs` checks that the PSBT path produces exactly the same transaction
+as direct signing, and covers forged origins, swapped scripts, other wallets
+and accounts, non-default sighash requests, `non_witness_utxo` mismatches and
+atomicity. `tests/review.rs` covers ownership, forged change and each warning.
+
+The `fuzz/` crate has libFuzzer targets for transaction parsing, PSBT decoding
+with review and signing, vault opening, and the builder. CI runs each for two
+minutes.
 
 Sources:
 - https://github.com/bitcoin/bips/blob/master/bip-0143.mediawiki
