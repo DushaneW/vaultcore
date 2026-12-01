@@ -1,5 +1,4 @@
-//! A BIP-44/BIP-84 account: the key at `m/purpose'/coin_type'/account'`,
-//! plus receiving/change address derivation below it.
+//! A BIP-44/84 account and the addresses below it.
 use bitcoin::{Address, Network};
 use vaultcore_crypto::{ChildNumber, CryptoError, ExtendedPrivateKey};
 
@@ -7,14 +6,8 @@ use crate::error::BitcoinError;
 use crate::keys::{derive_address, to_bitcoin_private_key, AddressKind};
 use crate::paths;
 
-/// One BIP-44 (P2PKH) or BIP-84 (P2WPKH) account, derived once from a
-/// wallet's master key and then used to derive as many receiving and
-/// change addresses as needed.
-///
-/// Holds the account-level *private* key (`m/purpose'/coin_type'/account'`)
-/// rather than the wallet's master key, so that a compromised `Account`
-/// value exposes only that one account's derivation subtree — not every
-/// account, and not the mnemonic.
+/// One account, holding the key at `m/purpose'/coin_type'/account'` rather
+/// than the master key, so it can only reach its own addresses.
 pub struct Account {
     kind: AddressKind,
     network: Network,
@@ -24,8 +17,6 @@ pub struct Account {
 }
 
 impl Account {
-    /// Derives account number `account` of the given `kind` from a wallet's
-    /// master key.
     pub fn derive(
         master: &ExtendedPrivateKey,
         kind: AddressKind,
@@ -43,32 +34,24 @@ impl Account {
         })
     }
 
-    /// This account's [`AddressKind`] (fixed at derivation time — an
-    /// account is either P2PKH or P2WPKH for its whole lifetime, matching
-    /// how real wallets treat the BIP-44/84 purpose field as immutable).
     pub fn kind(&self) -> AddressKind {
         self.kind
     }
 
-    /// Network the account's addresses are encoded for.
     pub fn network(&self) -> Network {
         self.network
     }
 
-    /// The account index from `m/purpose'/coin_type'/account'`.
     pub fn account_number(&self) -> u32 {
         self.account_number
     }
 
-    /// Fingerprint of the wallet's master public key, as recorded in PSBT
-    /// key origins so a signer can tell which inputs are its own.
+    /// Master key fingerprint, as written into PSBT key origins.
     pub fn master_fingerprint(&self) -> [u8; 4] {
         self.master_fingerprint
     }
 
-    /// Derives the private key for one address in this account.
-    /// `change = false` is the receiving chain, `change = true` is the
-    /// change chain, and `index` is the address index within that chain.
+    /// Private key for a slot; `change` picks the internal chain.
     pub fn address_private_key(
         &self,
         change: bool,
@@ -81,19 +64,17 @@ impl Account {
             .derive_child(index_step)
     }
 
-    /// Derives the address for one address slot in this account. Equivalent
-    /// to deriving the private key with [`Self::address_private_key`] and
-    /// computing its address, but does not require a caller who only wants
-    /// the address (e.g. for display) to touch a private key at all.
+    /// Address for a slot, derived from public keys only.
     pub fn address(&self, change: bool, index: u32) -> Result<Address, BitcoinError> {
-        let key = self.address_private_key(change, index)?;
-        derive_address(&key.public_key(), self.kind, self.network)
+        let pubkey = self
+            .account_key
+            .public_key()
+            .derive_child(ChildNumber::normal(u32::from(change))?)?
+            .derive_child(ChildNumber::normal(index)?)?;
+        derive_address(&pubkey, self.kind, self.network)
     }
 
-    /// Returns the full `m/purpose'/coin_type'/account'/change/index`
-    /// derivation path for one address slot, in the human-readable form a
-    /// PSBT's `BIP32_DERIVATION` field or a hardware wallet's confirmation
-    /// screen would display it in. Does not touch a private key.
+    /// Full path of a slot from the master key.
     pub fn derivation_path(
         &self,
         change: bool,
@@ -102,10 +83,7 @@ impl Account {
         paths::address_path(self.kind, self.network, self.account_number, change, index)
     }
 
-    /// Returns the `bitcoin::PrivateKey` for one address slot, ready to
-    /// hand to the transaction signer. A thin convenience over
-    /// [`Self::address_private_key`] plus the `vaultcore-crypto` ->
-    /// `bitcoin` key type conversion.
+    /// [`Self::address_private_key`] as a rust-bitcoin key.
     pub fn signing_key(
         &self,
         change: bool,
@@ -157,8 +135,6 @@ mod tests {
         let master = ExtendedPrivateKey::from_seed(&[0x44; 64]).unwrap();
         let account = Account::derive(&master, AddressKind::P2wpkh, Network::Bitcoin, 0).unwrap();
 
-        // The bitcoin::PrivateKey handed to a signer and the address handed
-        // to the person receiving funds must agree on the same public key.
         let secp = bitcoin::secp256k1::Secp256k1::new();
         let signing_key = account.signing_key(false, 3).unwrap();
         let pubkey_from_signing_key = signing_key.public_key(&secp).to_bytes();
@@ -174,11 +150,8 @@ mod tests {
 
     #[test]
     fn derivation_path_matches_key_actually_derived() {
-        // The path string this crate reports for an address must derive the
-        // *same* key as the direct ChildNumber steps address_private_key
-        // actually takes -- these are two independent code paths (one
-        // string-formats and re-parses, the other steps ChildNumbers
-        // directly) and nothing else guarantees they agree.
+        // derivation_path formats a string; address_private_key steps from
+        // the account key. Nothing else ties the two together.
         let master = ExtendedPrivateKey::from_seed(&[0x66; 64]).unwrap();
         let account = Account::derive(&master, AddressKind::P2wpkh, Network::Testnet, 7).unwrap();
 
@@ -195,7 +168,6 @@ mod tests {
 
     #[test]
     fn master_fingerprint_of_reference_mnemonic() {
-        // Widely published fingerprint for the all-"abandon" BIP-39 test phrase.
         let phrase = "abandon abandon abandon abandon abandon abandon                       abandon abandon abandon abandon abandon about";
         let seed = vaultcore_crypto::Mnemonic::from_phrase(phrase)
             .unwrap()

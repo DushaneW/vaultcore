@@ -1,9 +1,6 @@
 use core::fmt;
 
-/// Errors produced by `vaultcore-bitcoin`.
-///
-/// As in `vaultcore-crypto`, no variant carries secret material, and no
-/// variant fabricates a numeric value this crate did not itself observe.
+/// Errors from `vaultcore-bitcoin`. None carry key material.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum BitcoinError {
@@ -11,56 +8,37 @@ pub enum BitcoinError {
     InvalidTransaction(&'static str),
     /// Checked arithmetic or fee calculation overflowed.
     ArithmeticOverflow,
-    /// A key from `vaultcore-crypto` could not be interpreted as a valid
-    /// secp256k1 public key by the `bitcoin` crate. In practice this
-    /// should be unreachable — both crates use the same curve — but the
-    /// conversion is fallible in the type system, so it is handled rather
-    /// than unwrapped.
+    /// A public key rust-bitcoin would not accept. Not expected in practice.
     InvalidPublicKey,
 
-    /// A private scalar from `vaultcore-crypto` could not be interpreted as
-    /// a valid secp256k1 secret key. As with [`Self::InvalidPublicKey`],
-    /// this should be unreachable in practice: `vaultcore-crypto`'s BIP-32
-    /// derivation already guarantees a valid nonzero scalar under curve
-    /// order. Handled rather than unwrapped regardless.
+    /// A private key rust-bitcoin would not accept. Not expected in practice.
     InvalidPrivateKey,
 
-    /// A raw byte string failed to decode as a Bitcoin transaction.
-    /// `reason` is the underlying `bitcoin` crate's own message.
+    /// Bytes that do not decode as a transaction.
     MalformedTransaction { reason: String },
 
-    /// Coin selection could not cover the requested output value plus the
-    /// estimated fee with the UTXOs provided.
+    /// The UTXOs cannot cover the outputs plus fee.
     InsufficientFunds {
-        /// Total value of the UTXOs that were available to select from.
+        /// Sum of the UTXOs offered, in sats.
         available: u64,
-        /// Value that was needed: outputs plus the estimated fee.
+        /// Outputs plus estimated fee at the point selection gave up, in sats.
         needed: u64,
     },
 
-    /// A transaction input referenced a UTXO whose script type this crate
-    /// does not know how to sign (only P2PKH and P2WPKH are supported).
+    /// Not P2PKH or P2WPKH (or not P2WPKH where a PSBT is involved).
     UnsupportedScriptType,
 
-    /// Signing produced a signature that the corresponding public key does
-    /// not verify against. This should be unreachable given correct inputs
-    /// — it indicates the wrong private key was matched to a UTXO, not a
-    /// transient failure.
+    /// A fresh signature did not verify. Means a key/UTXO mix-up, not bad luck.
     SignatureVerificationFailed,
 
-    /// A sighash computation failed because the transaction's input count
-    /// did not include the index being signed, or similar structural
-    /// mismatch between the transaction and the inputs being signed.
+    /// rust-bitcoin refused to compute the sighash, e.g. for an index out of range.
     SighashComputationFailed { reason: String },
 
-    /// A derivation index or path was rejected by `vaultcore-crypto` (e.g.
-    /// an address index `>= 2^31`, which would collide with the hardened
-    /// index range). Wraps that crate's own error message rather than the
-    /// value, since it already names what was invalid.
+    /// A path or index rejected by `vaultcore-crypto`, with its message.
     InvalidDerivation(String),
 
-    /// A PSBT was malformed, inconsistent with itself, or asked for
-    /// something this crate will not sign.
+    /// A PSBT that is malformed, inconsistent, or asks for something we
+    /// will not sign.
     InvalidPsbt(String),
 }
 
