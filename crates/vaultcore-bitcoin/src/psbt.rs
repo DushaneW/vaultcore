@@ -58,16 +58,37 @@ pub fn to_psbt(
     }
 
     if let Some(i) = built.change_index {
-        let (pubkey, origin) = slot_origin(account, true, change_slot)?;
-        let expected = ScriptBuf::new_p2wpkh(&p2wpkh_hash(&pubkey)?);
-        if built.transaction.output[i].script_pubkey != expected {
-            return Err(BitcoinError::InvalidPsbt(
-                "change output does not pay to the given change slot".into(),
-            ));
-        }
-        psbt.outputs[i].bip32_derivation.insert(pubkey, origin);
+        annotate_output(&mut psbt, i, account, true, change_slot)?;
     }
     Ok(psbt)
+}
+
+/// Record that output `index` pays to this account's (`change`, `slot`)
+/// address, after checking that it really does.
+///
+/// [`to_psbt`] does this for change. Call it for payments back to one of the
+/// account's receive addresses so a reviewer sees them as ours.
+pub fn annotate_output(
+    psbt: &mut Psbt,
+    index: usize,
+    account: &Account,
+    change: bool,
+    slot: u32,
+) -> Result<(), BitcoinError> {
+    let (pubkey, origin) = slot_origin(account, change, slot)?;
+    let expected = ScriptBuf::new_p2wpkh(&p2wpkh_hash(&pubkey)?);
+    let output = psbt
+        .unsigned_tx
+        .output
+        .get(index)
+        .ok_or_else(|| BitcoinError::InvalidPsbt(format!("no output {index}")))?;
+    if output.script_pubkey != expected {
+        return Err(BitcoinError::InvalidPsbt(format!(
+            "output {index} does not pay to the given slot"
+        )));
+    }
+    psbt.outputs[index].bip32_derivation.insert(pubkey, origin);
+    Ok(())
 }
 
 /// Sign every input whose key origin belongs to `account`. Returns how many
