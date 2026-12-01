@@ -1,9 +1,8 @@
-# Bitcoin architecture — Phase 2
+# vaultcore-bitcoin
 
-`vaultcore-bitcoin` layers Bitcoin transaction handling over the unchanged
-`vaultcore-crypto` key core. It uses the workspace's locked rust-bitcoin 0.32
-release; no custom serialization, elliptic-curve implementation or sighash
-algorithm is introduced.
+Accounts, coin selection, signing and PSBTs on top of `vaultcore-crypto`.
+Serialization, sighashes and ECDSA come from rust-bitcoin 0.32 and
+libsecp256k1.
 
 ## API and data flow
 
@@ -44,7 +43,7 @@ values it has already excluded.
 The exact template fee has the final word. If the selected subset does not
 cover it, or leaves more than the cost of change, the result is discarded and
 the builder falls back to a deterministic largest-first prefix with outpoint
-ordering as a tie-breaker, as before. `BuiltTransaction::selection` says which
+ordering as a tie-breaker. `BuiltTransaction::selection` says which
 path produced the transaction.
 
 `select_utxos` is still exported as a plain largest-first selector for a
@@ -91,12 +90,14 @@ Neither function proves an outpoint exists, is unspent, or has the asserted
 value/script. In particular legacy signatures do not commit to input amounts;
 trusted previous transactions are essential. Network correctness of recipient
 addresses must be checked before converting them to scripts. Scripts themselves
-carry no network. No maximum fee policy is imposed by this library.
+carry no network. `build_transaction` and `sign_transaction` impose no fee
+cap; `extract_transaction` refuses rates above 25,000 sat/vB and `review`
+warns above 500.
 
 Only compressed P2PKH and native P2WPKH are supported, and PSBTs only for
 P2WPKH. P2PK, P2SH-wrapped SegWit, multisig and Taproot are not implemented.
-Private-key conversions inherit rust-bitcoin/secp256k1 memory handling; this
-phase does not claim guaranteed erasure of every temporary signing-key copy.
+Temporary `bitcoin::PrivateKey` copies made while signing are not
+guaranteed to be wiped.
 
 ## PSBTs (BIP-174)
 
@@ -144,22 +145,21 @@ The parser rejects inputs over 4,000,000 bytes before decoding, and delegates to
 `consensus::encode::deserialize`, including rejection of trailing bytes.
 Successful decoding means structurally valid encoding only: it is not chain,
 script, full consensus, standardness or maximum transaction-weight validation.
-Malformed-byte regression tests exercise truncations, invalid flags, enormous
-CompactSize counts, trailing bytes and the outer size cap. These tests are not
-a mathematical proof of panic freedom or a replacement for fuzzing dependencies.
+Regression tests cover truncations, invalid flags, huge CompactSize counts,
+trailing bytes and the size cap; the `parse_transaction` fuzz target covers
+the rest.
 
 Amounts and sums are bounded by MAX_MONEY, arithmetic and fee multiplication
 are checked, and production Bitcoin code has no explicit unwrap/expect/panic
-paths. Template signature bytes in `fee.rs` are deliberate sizing data, never
-signatures returned for broadcast. Error messages contain no private material.
+paths. Error messages contain no private material.
 
 ## Verification
 
 `tests/bip143_vectors.rs` uses the official BIP-143 native P2WPKH SIGHASH_ALL
 example: digest and witness are checked exactly. Full serialization is compared
 with the published signed transaction after copying its pre-signed P2PK input
-(which this crate does not sign). This is one applicable vector, not all BIP-143
-script types/sighash modes.
+(which this crate does not sign). Other BIP-143 script types and sighash
+modes are not covered.
 
 `tests/transactions.rs` covers both signing types, signature verification and
 output tampering, fee coverage, exact funding, dust thresholds, deterministic
