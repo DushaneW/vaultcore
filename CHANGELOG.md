@@ -1,7 +1,5 @@
 # Changelog
 
-Notable changes are recorded here. No published release is implied by this file.
-
 ## Unreleased
 
 ### Added
