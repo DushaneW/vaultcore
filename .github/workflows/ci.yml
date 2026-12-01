@@ -110,3 +110,34 @@ jobs:
           cargo +nightly install cargo-fuzz --locked
       - name: Fuzz for two minutes
         run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=120
+
+  extension:
+    name: Browser extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: extension
+    env:
+      CC_wasm32_unknown_unknown: clang
+      AR_wasm32_unknown_unknown: llvm-ar
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install clang and LLVM tools
+        run: sudo apt-get update && sudo apt-get install -y clang llvm
+      - name: Install Rust and wasm-pack
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.98.1
+          cargo install wasm-pack --locked
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - run: npm ci
+      - run: npm run wasm
+      - run: npm test
+      - run: npm run build
