@@ -12,6 +12,7 @@
 )]
 
 mod account;
+mod bnb;
 mod error;
 mod fee;
 mod keys;
