@@ -20,6 +20,7 @@ pub struct Account {
     network: Network,
     account_number: u32,
     account_key: ExtendedPrivateKey,
+    master_fingerprint: [u8; 4],
 }
 
 impl Account {
@@ -38,6 +39,7 @@ impl Account {
             network,
             account_number: account,
             account_key,
+            master_fingerprint: master.public_key().fingerprint(),
         })
     }
 
@@ -46,6 +48,22 @@ impl Account {
     /// how real wallets treat the BIP-44/84 purpose field as immutable).
     pub fn kind(&self) -> AddressKind {
         self.kind
+    }
+
+    /// Network the account's addresses are encoded for.
+    pub fn network(&self) -> Network {
+        self.network
+    }
+
+    /// The account index from `m/purpose'/coin_type'/account'`.
+    pub fn account_number(&self) -> u32 {
+        self.account_number
+    }
+
+    /// Fingerprint of the wallet's master public key, as recorded in PSBT
+    /// key origins so a signer can tell which inputs are its own.
+    pub fn master_fingerprint(&self) -> [u8; 4] {
+        self.master_fingerprint
     }
 
     /// Derives the private key for one address in this account.
@@ -173,6 +191,18 @@ mod tests {
             via_path.to_bytes().as_slice(),
             via_account.to_bytes().as_slice()
         );
+    }
+
+    #[test]
+    fn master_fingerprint_of_reference_mnemonic() {
+        // Widely published fingerprint for the all-"abandon" BIP-39 test phrase.
+        let phrase = "abandon abandon abandon abandon abandon abandon                       abandon abandon abandon abandon abandon about";
+        let seed = vaultcore_crypto::Mnemonic::from_phrase(phrase)
+            .unwrap()
+            .to_seed("");
+        let master = ExtendedPrivateKey::from_seed(seed.as_slice()).unwrap();
+        let account = Account::derive(&master, AddressKind::P2wpkh, Network::Bitcoin, 0).unwrap();
+        assert_eq!(account.master_fingerprint(), [0x73, 0xc5, 0xda, 0x0a]);
     }
 
     #[test]
