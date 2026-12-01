@@ -53,8 +53,7 @@ pub struct KdfParams {
 }
 
 impl KdfParams {
-    /// 64 MiB, 3 passes, 1 lane: well above OWASP's Argon2id minimum and
-    /// still around a second in a browser through WebAssembly.
+    /// 64 MiB, 3 passes, 1 lane.
     pub const DEFAULT: Self = Self {
         m_cost_kib: 64 * 1024,
         t_cost: 3,
