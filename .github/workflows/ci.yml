@@ -57,8 +57,10 @@ jobs:
         run: rustup toolchain install 1.98.1 --profile minimal
       - name: Release tests
         run: cargo +1.98.1 test --workspace --release --locked
-      - name: Offline example
-        run: cargo +1.98.1 run --locked -p vaultcore-bitcoin --example offline_transaction
+      - name: Examples
+        run: |
+          cargo +1.98.1 run --locked -p vaultcore-bitcoin --example offline_transaction
+          cargo +1.98.1 run --locked -p vaultcore-bitcoin --example psbt_flow
 
   msrv:
     name: Rust 1.75 compatibility
