@@ -58,6 +58,10 @@ pub enum BitcoinError {
     /// index range). Wraps that crate's own error message rather than the
     /// value, since it already names what was invalid.
     InvalidDerivation(String),
+
+    /// A PSBT was malformed, inconsistent with itself, or asked for
+    /// something this crate will not sign.
+    InvalidPsbt(String),
 }
 
 impl From<vaultcore_crypto::CryptoError> for BitcoinError {
@@ -96,6 +100,7 @@ impl fmt::Display for BitcoinError {
                 write!(f, "sighash computation failed: {reason}")
             }
             Self::InvalidDerivation(reason) => write!(f, "invalid derivation: {reason}"),
+            Self::InvalidPsbt(reason) => write!(f, "invalid PSBT: {reason}"),
         }
     }
 }

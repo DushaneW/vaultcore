@@ -24,6 +24,7 @@ pub use fee::{build_template_transaction, estimate_fee, PlannedInput};
 pub use keys::{derive_address, to_bitcoin_private_key, to_compressed_public_key, AddressKind};
 pub use paths::{account_path, address_path};
 
+pub mod psbt;
 pub mod transaction;
 mod utxo;
 pub use utxo::{select_utxos, Utxo};

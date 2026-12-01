@@ -9,7 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 vaultcore-crypto = { path = "../vaultcore-crypto" }
-bitcoin = { version = "0.32", default-features = false, features = ["std", "secp-recovery"] }
+bitcoin = { version = "0.32", default-features = false, features = ["std", "secp-recovery", "base64"] }
 
 [dev-dependencies]
 hex = "0.4"
