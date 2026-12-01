@@ -25,6 +25,7 @@ pub use keys::{derive_address, to_bitcoin_private_key, to_compressed_public_key,
 pub use paths::{account_path, address_path};
 
 pub mod psbt;
+pub mod review;
 pub mod transaction;
 mod utxo;
 pub use utxo::{select_utxos, Utxo};
