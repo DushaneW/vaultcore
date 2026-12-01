@@ -6,6 +6,19 @@ Notable changes are recorded here. No published release is implied by this file.
 
 ### Added
 
+- Branch-and-bound coin selection for changeless transactions, falling back to
+  largest-first; `BuiltTransaction::selection` reports which was used.
+- PSBT export, signing, finalization and extraction for P2WPKH accounts, with
+  key-origin and ownership checks before signing.
+- `review::review` summarises a PSBT for the signer: payments, verified change,
+  fee, balance change and warnings.
+- `vaultcore-vault`: Argon2id and XChaCha20-Poly1305 seed encryption.
+- `vaultcore-wasm`: WebAssembly bindings.
+- Testnet browser extension in `extension/`.
+- Property tests, libFuzzer targets, and CI jobs for WebAssembly, fuzzing and
+  the extension.
+- `psbt_flow` example.
+
 - BIP-39 mnemonics and BIP-32 key derivation with official reference vectors.
 - BIP-44/P2PKH and BIP-84/native P2WPKH accounts and address derivation.
 - Deterministic UTXO selection and transaction-template fee estimation.
