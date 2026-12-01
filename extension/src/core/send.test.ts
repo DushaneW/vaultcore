@@ -22,11 +22,11 @@ function review(overrides: Partial<Review> = {}): Review {
 }
 
 function fakeWallet(r: Review = review()) {
-  const createPsbt = vi.fn(() => ({
+  const createPsbt = vi.fn<WalletHandle["createPsbt"]>(() => ({
     psbt: "cHNidP8=",
     fee: r.fee,
     hasChange: true,
-    strategy: "largest-first" as const,
+    strategy: "largest-first",
   }));
   const wallet: WalletHandle = {
     address: () => "tb1qx",
@@ -55,12 +55,7 @@ describe("prepareSend", () => {
   it("spends confirmed coins and our own unconfirmed change", () => {
     const { wallet, createPsbt } = fakeWallet();
     prepareSend(wallet, funds, { address: ` ${BOB} `, amount: "0.0005", feeRate: 2 });
-    const [utxos, recipients, rate, changeIndex] = createPsbt.mock.calls[0] as unknown as [
-      { txid: string }[],
-      unknown,
-      number,
-      number,
-    ];
+    const [utxos, recipients, rate, changeIndex] = createPsbt.mock.calls[0]!;
     expect(utxos.map((u) => u.txid[0])).toEqual(["a", "c"]);
     expect(recipients).toEqual([{ address: BOB, value: 50_000 }]);
     expect(rate).toBe(2);
