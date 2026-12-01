@@ -1,16 +1,6 @@
-//! Official BIP-39 English-wordlist test vectors, verified against this
-//! crate's public API.
-//!
-//! Source: <https://github.com/trezor/python-mnemonic/blob/master/vectors.json>
-//! (the vector file BIP-39 itself points to). Every vector uses the fixed
-//! passphrase `"TREZOR"`, per that file's convention. Only the English
-//! wordlist is checked, since only the `english` feature is enabled on the
-//! `bip39` dependency for this build (see `src/mnemonic.rs`).
-//!
-//! Each row is `(entropy_hex, mnemonic, seed_hex)`. This test checks both
-//! directions: entropy -> mnemonic (via [`bip39::Mnemonic::from_entropy`],
-//! reached indirectly through phrase validation) and mnemonic -> seed (via
-//! [`Mnemonic::to_seed`]).
+//! BIP-39 English vectors from trezor/python-mnemonic, the file the BIP
+//! links to. All use the passphrase "TREZOR".
+//! <https://github.com/trezor/python-mnemonic/blob/master/vectors.json>
 
 use vaultcore_crypto::Mnemonic;
 
@@ -87,11 +77,7 @@ fn official_vectors_mnemonic_and_seed_match() {
 
 #[test]
 fn official_vectors_word_counts_are_plausible() {
-    // Sanity check on the table itself: entropy length in bytes maps to
-    // word count as (entropy_bits + checksum_bits) / 11, i.e. word_count =
-    // entropy_bytes * 8 / 32 * 3 = entropy_bytes * 3 / 4 rounded per BIP-39's
-    // fixed steps. This just confirms the fixture table above wasn't
-    // transcribed with a mismatched entropy/mnemonic pair.
+    // Guards against a mistyped row: 4 bytes of entropy per 3 words.
     for (entropy_hex, mnemonic, _) in VECTORS {
         let entropy_bytes = entropy_hex.len() / 2;
         let expected_word_count = entropy_bytes * 3 / 4;

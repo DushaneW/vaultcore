@@ -1,27 +1,10 @@
-//! Official BIP-32 test vectors 1, 2, and 3, verified against this crate's
-//! public API.
+//! BIP-32 test vectors 1-3.
+//! <https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki>
 //!
-//! Source: <https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki>
-//! (Test Vectors 1-3; Test Vector 4 is a duplicate leading-zero regression
-//! of the same kind as Test Vector 3, and Test Vector 5 exercises malformed
-//! *serialized* keys, which this crate does not parse — see
-//! `docs/crypto-core.md`).
-//!
-//! The BIP publishes each expected key as a Base58Check-encoded `xprv`/`xpub`
-//! string, not as raw bytes. This crate's public API deliberately does not
-//! expose that Base58 serialization (see the module docs in
-//! `src/keys.rs` — it is a Bitcoin-specific wire format, out of place in a
-//! chain-agnostic crate). To compare against the official vectors without
-//! reimplementing anything cryptographic, this test decodes the published
-//! strings with the `bs58` crate (`check` feature, so the checksum is
-//! verified as a side effect of decoding) and compares the raw fields
-//! against what this crate derived.
-//!
-//! An `xprv`/`xpub` payload, per the BIP-32 spec, is 78 bytes:
-//! `version(4) || depth(1) || parent_fingerprint(4) || child_number(4) ||
-//! chain_code(32) || key_data(33)`. For a private key, `key_data` is
-//! `0x00 || <32-byte scalar>`; for a public key it is the 33-byte
-//! SEC1-compressed point.
+//! The crate does not serialize xprv/xpub, so the published strings are
+//! decoded with `bs58` (checksum verified) and compared field by field.
+//! Vectors 4 and 5 are skipped: 4 repeats the leading-zero case of 3, and 5
+//! is about parsing malformed serialized keys.
 
 use vaultcore_crypto::{ChildNumber, DerivationPath, ExtendedPrivateKey};
 
@@ -30,14 +13,12 @@ struct DecodedExtendedKey {
     parent_fingerprint: [u8; 4],
     child_number: u32,
     chain_code: [u8; 32],
-    /// Either a 32-byte private scalar or a 33-byte compressed public key,
-    /// depending on which string was decoded.
+    /// `0x00 || scalar` for xprv, compressed point for xpub.
     key_data: Vec<u8>,
 }
 
-/// Decodes a Base58Check `xprv`/`xpub` string into its BIP-32 fields.
-/// Panics on malformed input: this helper only ever runs against the fixed,
-/// known-good vectors below, not untrusted data.
+/// Splits the 78-byte payload: version, depth, parent fingerprint, child
+/// number, chain code, key data.
 fn decode_extended_key(encoded: &str) -> DecodedExtendedKey {
     let payload = bs58::decode(encoded)
         .with_check(None)
@@ -54,10 +35,6 @@ fn decode_extended_key(encoded: &str) -> DecodedExtendedKey {
     }
 }
 
-/// Asserts that the key this crate derived at `path` from `seed` matches the
-/// official vector's published `ext_prv` string in every field BIP-32
-/// defines: private scalar, chain code, depth, parent fingerprint, and own
-/// child number.
 fn assert_matches_vector(seed_hex: &str, path: &str, expected_ext_prv: &str) {
     let seed = hex::decode(seed_hex).unwrap();
     let path = DerivationPath::parse(path).unwrap();
@@ -86,8 +63,7 @@ fn assert_matches_vector(seed_hex: &str, path: &str, expected_ext_prv: &str) {
     );
 }
 
-// --- Test vector 1 --------------------------------------------------------
-// Seed (hex): 000102030405060708090a0b0c0d0e0f
+// Test vector 1
 
 const VECTOR_1_SEED: &str = "000102030405060708090a0b0c0d0e0f";
 
@@ -145,10 +121,7 @@ fn vector_1_m_0h_1_2h_2_1000000000() {
     );
 }
 
-// --- Test vector 2 ----------------------------------------------------------
-// Exercises indices at the top of both the normal and hardened ranges
-// (2147483647 = 2^31-1, the largest normal index; its hardened sibling
-// 2147483646' sits one below the top of the hardened range).
+// Test vector 2: indices at the top of the normal and hardened ranges.
 // Seed (hex): fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542
 
 const VECTOR_2_SEED: &str = "fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542";
@@ -207,12 +180,8 @@ fn vector_2_m_0_max_hardened_1_near_max_hardened_2() {
     );
 }
 
-// --- Test vector 3 ----------------------------------------------------------
-// Regression coverage for leading-zero private keys: an early bug in some
-// implementations (bitcore-lib#47, iancoleman/bip39#58) dropped leading
-// zero bytes when serializing a private key whose scalar happened to begin
-// with 0x00, producing a 31-byte value instead of 32. This seed is chosen
-// specifically to produce such a key at m/0'.
+// Test vector 3: a private key with a leading zero byte at m/0', which
+// some implementations used to truncate to 31 bytes.
 // Seed (hex): 4b381541583be4423346c643850da4b320e46a87ae3d2a4e6da11eba819cd4acba45d239319ac14f863b8d5ab5a0d0c64d2e8a1e7d1457df2e5a3c51c73235be
 
 const VECTOR_3_SEED: &str = "4b381541583be4423346c643850da4b320e46a87ae3d2a4e6da11eba819cd4acba45d239319ac14f863b8d5ab5a0d0c64d2e8a1e7d1457df2e5a3c51c73235be";
@@ -235,9 +204,7 @@ fn vector_3_m_0h_leading_zero_regression() {
     );
 }
 
-/// Cross-checks the extended *public* keys the BIP publishes alongside
-/// Test Vector 1's private keys, verifying `ExtendedPrivateKey::public_key`
-/// end to end (private-key derivation, then neutering).
+/// Test vector 1's xpubs.
 #[test]
 fn vector_1_public_keys_match() {
     let seed = hex::decode(VECTOR_1_SEED).unwrap();
