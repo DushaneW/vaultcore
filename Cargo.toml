@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/vaultcore-crypto", "crates/vaultcore-bitcoin", "crates/vaultcore-vault"]
+members = ["crates/vaultcore-crypto", "crates/vaultcore-bitcoin", "crates/vaultcore-vault", "crates/vaultcore-wasm"]
 
 [workspace.package]
 version = "0.1.0"
